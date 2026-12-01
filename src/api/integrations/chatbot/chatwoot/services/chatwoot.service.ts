@@ -1608,7 +1608,27 @@ export class ChatwootService {
 
         sendTelemetry('/message/sendText');
 
-        await waInstance?.textMessage(data);
+        // isIntegration=true: the message already exists in Chatwoot (it is the template itself).
+        // Without it, sendMessageWithTyping posts an outgoing copy back to Chatwoot, which opens a
+        // new conversation when the original one is already resolved (e.g. auto-resolve templates).
+        const messageSent: any = await waInstance?.textMessage(data, true);
+
+        if (messageSent) {
+          if (Long.isLong(messageSent?.messageTimestamp)) {
+            messageSent.messageTimestamp = messageSent.messageTimestamp?.toNumber();
+          }
+
+          await this.updateChatwootMessageId(
+            { ...messageSent },
+            {
+              messageId: body.id,
+              inboxId: body.inbox?.id,
+              conversationId: body.conversation?.id,
+              contactInboxSourceId: body.conversation?.contact_inbox?.source_id,
+            },
+            instance,
+          );
+        }
       }
 
       return { message: 'bot' };

@@ -251,6 +251,9 @@ export class BaileysStartupService extends ChannelStartupService {
   private endSession = false;
   private logBaileys = this.configService.get<Log>('LOG').BAILEYS;
   private eventProcessingQueue: Promise<void> = Promise.resolve();
+  // Ids of messages Evolution sends on its own (e.g. msgCall auto-reply) that must not be mirrored to Chatwoot,
+  // otherwise the echo opens a new conversation for a contact whose conversation is already resolved.
+  private skipChatwootMessageIds = new Set<string>();
 
   // Cache TTL constants (in seconds)
   private readonly MESSAGE_CACHE_TTL_SECONDS = 5 * 60; // 5 minutes - avoid duplicate message processing
@@ -1326,7 +1329,8 @@ export class BaileysStartupService extends ChannelStartupService {
           if (
             this.configService.get<Chatwoot>('CHATWOOT').ENABLED &&
             this.localChatwoot?.enabled &&
-            !received.key.id.includes('@broadcast')
+            !received.key.id.includes('@broadcast') &&
+            !this.skipChatwootMessageIds.delete(received.key.id)
           ) {
             const chatwootSentMessage = await this.chatwootService.eventWhatsapp(
               Events.MESSAGES_UPSERT,
@@ -1892,6 +1896,8 @@ export class BaileysStartupService extends ChannelStartupService {
                   call.from = await this.client.signalRepository.lidMapping.getPNForLID(call.from as string);
                 }
                 const msg = await this.client.sendMessage(call.from, { text: settings.msgCall });
+
+                if (msg?.key?.id) this.skipChatwootMessageIds.add(msg.key.id);
 
                 this.client.ev.emit('messages.upsert', { messages: [msg], type: 'notify' });
               }
